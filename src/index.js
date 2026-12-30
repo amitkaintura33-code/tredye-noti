@@ -9,8 +9,8 @@ const {
   computeSetupScore,
 } = require('./engine/orderblock-ranking');
 
-function startHealthServer() {
-  const healthPort = Number(process.env.PORT || 10000);
+function startHealthServer(port) {
+  const healthPort = Number(port || 10000);
   const server = http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/health' || urlPath === '/') {
@@ -35,7 +35,12 @@ function startHealthServer() {
 
 if (require.main === module) {
   const args = new Set(process.argv.slice(2));
-  const healthServer = startHealthServer();
+  const renderPort = Number(process.env.PORT || 10000);
+  const healthServer = startHealthServer(renderPort);
+
+  if (!process.env.APP_PORT) {
+    process.env.PORT = '4600';
+  }
 
   const service = new TredyeFlowService({
     demo: args.has('--demo'),
@@ -43,11 +48,11 @@ if (require.main === module) {
   });
   service.start().catch(err => {
     console.error('Fatal error starting Tredye Flow Alerts:', err);
-    process.exit(1);
+    if (err && err.code !== 'EADDRINUSE') {
+      process.exit(1);
+    }
   });
 
-  // launchd restarts send SIGTERM: close the broker feeds properly first (a socket that is just
-  // dropped can keep counting against the broker's connection limit), then exit within a second
   let stopping = false;
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, () => {
@@ -62,7 +67,6 @@ if (require.main === module) {
         healthServer.close();
       } catch {}
       setTimeout(() => {
-        // last, with nothing able to run after it: a late tick or poll would crash on a closed database
         try {
           service.store.close();
         } catch {}
